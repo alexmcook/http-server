@@ -98,10 +98,13 @@ void HttpServer::handle_connection() {
 void HttpServer::handle_read_event(Connection* conn) {
   ssize_t received = conn->recv_some();
   if (received < 0) {
-    std::cerr << "Receive failed" << std::endl;
-    close(conn->socket_fd);
-    pool.release(conn);
-    return;
+    if (errno != EAGAIN && errno != EWOULDBLOCK) {
+      std::cerr << "Receive failed" << std::endl;
+      close(conn->socket_fd);
+      pool.release(conn);
+    } else {
+      return; // No data available
+    }
   }
 
   if (conn->request_complete(received)) {
