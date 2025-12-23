@@ -13,8 +13,7 @@ bool HttpServer::set_non_blocking(int fd) {
   return true;
 };
 
-
-HttpServer::HttpServer() {
+void HttpServer::init() {
   server_fd = socket(AF_INET, SOCK_STREAM, 0);
   if (server_fd < 0) {
     std::cerr << "Socket creation failed" << std::endl;
@@ -46,7 +45,7 @@ HttpServer::HttpServer() {
     return;
   }
 
-  int epoll_fd  = epoll_create1(0);
+  epoll_fd  = epoll_create1(0);
   if (epoll_fd < 0) {
     std::cerr << "Epoll creation failed" << std::endl;
     close(server_fd);
@@ -64,7 +63,11 @@ HttpServer::HttpServer() {
     return;
   }
 
-  ConnectionPool pool{1024};
+}
+
+
+HttpServer::HttpServer() {
+  init();
   const char* response = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 
   while (true) {
@@ -90,6 +93,13 @@ HttpServer::HttpServer() {
         } 
 
         conn->prepare(client_fd, addr);
+        ssize_t received = conn->recv_some();
+        if (received < 0) {
+          std::cerr << "Receive failed" << std::endl;
+          pool.release(conn);
+          close(client_fd);
+          continue;
+        }
         conn->response = response;
         ssize_t sent = conn->send_some();
         if (sent < 0) {

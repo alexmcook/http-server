@@ -12,10 +12,12 @@ class HttpServer {
 private:
   bool set_non_blocking(int fd);
   int server_fd{-1};
+  int epoll_fd{-1};
   sockaddr_in server_addr{};
   epoll_event events[64]{};
   ConnectionPool pool{1024};
 
 public:
   HttpServer();
+  void init();
 };

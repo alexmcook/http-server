@@ -16,6 +16,7 @@ struct Connection {
 
   void prepare(int new_fd, sockaddr_in new_addr);
   std::string_view get_request_raw() const;
+  ssize_t recv_some();
   ssize_t send_some();
 };
 

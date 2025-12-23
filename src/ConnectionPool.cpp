@@ -41,6 +41,14 @@ void ConnectionPool::release(Connection* conn) noexcept {
   free_stack.push_back(idx);
 }
 
+ssize_t Connection::recv_some() {
+  ssize_t received = recv(socket_fd, recv_buffer.data() + bytes_received, recv_buffer.size() - bytes_received, MSG_NOSIGNAL);
+  if (received > 0) {
+    bytes_received += received;
+  }
+  return received;
+}
+
 ssize_t Connection::send_some() {
   ssize_t sent = send(socket_fd, response.data() + bytes_sent, response.size() - bytes_sent, MSG_NOSIGNAL);
   if (sent > 0) {
