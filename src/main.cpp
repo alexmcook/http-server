@@ -3,6 +3,21 @@
 #include <unistd.h>
 #include <format>
 #include <iostream>
+#include <fcntl.h>
+#include <sys/epoll.h>
+
+bool set_non_blocking(int fd) {
+  int flags = fcntl(fd, F_GETFL, 0);
+  if (flags == -1) {
+    std::cerr << "Failed to get file descriptor flags" << std::endl;
+    return false;
+  }
+  if (fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) {
+    std::cerr << "Failed to set non-blocking mode" << std::endl;
+    return false;
+  }
+  return true;
+}
 
 int main() {
   int server_fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -36,24 +51,51 @@ int main() {
     return 1;
   }
 
+  int epoll_fd  = epoll_create1(0);
+  if (epoll_fd < 0) {
+    std::cerr << "Epoll creation failed" << std::endl;
+    close(server_fd);
+    return 1;
+  }
+
+  struct epoll_event event{};
+  event.events = EPOLLIN;
+  event.data.fd = server_fd;
+  if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, server_fd, &event) < 0) {
+    std::cerr << "Epoll ctl failed" << std::endl;
+    close(server_fd);
+    close(epoll_fd);
+    return 1;
+  }
+
   int n = 0;
   while (true) {
-    int client_fd = accept(server_fd, reinterpret_cast<struct sockaddr*>(&addr), &addr_len);
-    if (client_fd < 0) {
-      std::cerr << "Accept failed" << std::endl;
-      continue;
+    // Wait for activity
+    int num_fds = epoll_wait(epoll_fd, &event, 1, -1);
+
+    for (int i = 0; i < num_fds; ++i) {
+      if (event.data.fd == server_fd) {
+        int client_fd = accept(server_fd, reinterpret_cast<struct sockaddr*>(&addr), &addr_len);
+        if (client_fd < 0) {
+          std::cerr << "Accept failed" << std::endl;
+          continue;
+        }
+
+        std::string body = std::format("Hello, World {}", n);
+        std::string response = std::format("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}", body.length(), body);
+        int err = send(client_fd, response.c_str(), response.length(), 0);
+        if (err < 0) {
+          std::cerr << "Send failed" << std::endl;
+        } else {
+          // std::cout << "Response sent to client: " << response << std::endl;
+        }
+        ++n;
+        close(client_fd);
+      } else {
+        // Handle other events
+      }
     }
 
-    std::string body = std::format("Hello, World {}", n);
-    std::string response = std::format("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}", body.length(), body);
-    int err = send(client_fd, response.c_str(), response.length(), 0);
-    if (err < 0) {
-      std::cerr << "Send failed" << std::endl;
-    } else {
-      std::cout << "Response sent to client: " << response << std::endl;
-    }
-    ++n;
-    close(client_fd);
   }
 
   return 0;
