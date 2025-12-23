@@ -9,7 +9,7 @@
 struct Connection {
   int socket_fd{-1};
   sockaddr_in addr{};
-  std::array<char, 1024> recv_buffer{};
+  std::array<char, 1024 * 64> recv_buffer{};
   size_t bytes_received{0};
   std::string_view response{};
   size_t bytes_sent{0};

@@ -65,7 +65,6 @@ void HttpServer::init() {
 
 }
 
-
 HttpServer::HttpServer() {
   init();
   const char* response = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
@@ -100,6 +99,7 @@ HttpServer::HttpServer() {
           close(client_fd);
           continue;
         }
+
         conn->response = response;
         ssize_t sent = conn->send_some();
         if (sent < 0) {
