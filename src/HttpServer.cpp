@@ -62,7 +62,86 @@ void HttpServer::init() {
     close(epoll_fd);
     return;
   }
+}
 
+void HttpServer::handle_connection() {
+  sockaddr_in addr{};
+  socklen_t addr_len = sizeof(addr);
+
+  int client_fd = accept(server_fd, reinterpret_cast<struct sockaddr*>(&addr), &addr_len);
+  if (client_fd < 0) {
+    std::cerr << "Accept failed" << std::endl;
+    return;
+  }
+
+  set_non_blocking(client_fd);
+
+  Connection* conn = pool.acquire(); // Acquire a connection from the pool
+  if (!conn) {
+    std::cerr << "No available connections in the pool" << std::endl;
+    close(client_fd);
+    return;
+  } 
+
+  conn->prepare(client_fd, addr);
+
+  struct epoll_event ev{};
+  ev.events = EPOLLIN | EPOLLRDHUP | EPOLLHUP | EPOLLERR;
+  ev.data.ptr = conn;
+  if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, client_fd, &ev) < 0) {
+    std::cerr << "Epoll ctl add failed" << std::endl;
+    close(client_fd);
+    pool.release(conn);
+  }
+}
+
+void HttpServer::handle_read_event(Connection* conn) {
+  ssize_t received = conn->recv_some();
+  if (received < 0) {
+    std::cerr << "Receive failed" << std::endl;
+    close(conn->socket_fd);
+    pool.release(conn);
+    return;
+  }
+
+  if (conn->request_complete(received)) {
+    struct epoll_event ev;
+    ev.events = EPOLLOUT | EPOLLRDHUP | EPOLLHUP | EPOLLERR;
+    ev.data.ptr = conn;
+    if (epoll_ctl(epoll_fd, EPOLL_CTL_MOD, conn->socket_fd, &ev) < 0) {
+      std::cerr << "Epoll ctl mod failed" << std::endl;
+      close(conn->socket_fd);
+      pool.release(conn);
+    }
+  }
+}
+
+void HttpServer::handle_write_event(Connection* conn, const std::string_view& response) {
+  conn->response = response;
+
+  ssize_t sent = conn->send_some();
+  if (sent < 0) {
+    std::cerr << "Send failed" << std::endl;
+    close(conn->socket_fd);
+    pool.release(conn);
+    return;
+  }
+
+  if (conn->response_complete(sent)) {
+    // Connection: Close
+    close(conn->socket_fd);
+    pool.release(conn);
+
+    // Connection: Keep-Alive (NYI)
+    // struct epoll_event ev;
+    // ev.events = EPOLLIN | EPOLLRDHUP | EPOLLHUP | EPOLLERR;
+    // ev.data.ptr = conn;
+    // if (epoll_ctl(epoll_fd, EPOLL_CTL_MOD, conn->socket_fd, &ev) < 0) {
+    //   std::cerr << "Epoll ctl mod failed" << std::endl;
+    //   close(conn->socket_fd);
+    //   pool.release(conn);
+    // }
+  }
 }
 
 HttpServer::HttpServer() {
@@ -74,43 +153,17 @@ HttpServer::HttpServer() {
 
     for (int i = 0; i < num_fds; ++i) {
       if (events[i].data.fd == server_fd) {
-
-        sockaddr_in addr{};
-        socklen_t addr_len = sizeof(addr);
-
-        int client_fd = accept(server_fd, reinterpret_cast<struct sockaddr*>(&addr), &addr_len);
-        if (client_fd < 0) {
-          std::cerr << "Accept failed" << std::endl;
-          continue;
-        }
-
-        Connection* conn = pool.acquire(); // Acquire a connection from the pool
-        if (!conn) {
-          std::cerr << "No available connections in the pool" << std::endl;
-          close(client_fd);
-          continue;
-        } 
-
-        conn->prepare(client_fd, addr);
-        ssize_t received = conn->recv_some();
-        if (received < 0) {
-          std::cerr << "Receive failed" << std::endl;
+        handle_connection();
+      } else {
+        if (events[i].events & (EPOLLRDHUP | EPOLLHUP | EPOLLERR)) {
+          Connection* conn = static_cast<Connection*>(events[i].data.ptr);
+          close(conn->socket_fd);
           pool.release(conn);
-          close(client_fd);
-          continue;
+        } else if (events[i].events & EPOLLIN) {
+          handle_read_event(static_cast<Connection*>(events[i].data.ptr));
+        } else if (events[i].events & EPOLLOUT) {
+          handle_write_event(static_cast<Connection*>(events[i].data.ptr), response);
         }
-
-        conn->response = response;
-        ssize_t sent = conn->send_some();
-        if (sent < 0) {
-          std::cerr << "Send failed" << std::endl;
-          pool.release(conn);
-          close(client_fd);
-          continue;
-        }
-
-        close(client_fd);
-        pool.release(conn);
       }
     }
   }

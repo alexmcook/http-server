@@ -18,6 +18,8 @@ struct Connection {
   std::string_view get_request_raw() const;
   ssize_t recv_some();
   ssize_t send_some();
+  bool request_complete(ssize_t last_recv_size);
+  bool response_complete(ssize_t last_send_size);
 };
 
 class ConnectionPool {

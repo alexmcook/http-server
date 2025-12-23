@@ -56,3 +56,24 @@ ssize_t Connection::send_some() {
   }
   return sent;
 }
+
+bool Connection::request_complete(ssize_t last_recv_size) {
+  if (last_recv_size <= 0) {
+    return false;
+  }
+
+  ssize_t start = (bytes_received > last_recv_size + 3)
+                  ? (bytes_received - last_recv_size - 3)
+                  : 0;
+
+  std::string_view window{recv_buffer.data() + start, bytes_received - start};
+  if (window.find("\r\n\r\n") != std::string_view::npos) {
+    return true;
+  }
+
+  return false;
+}
+
+bool Connection::response_complete(ssize_t last_send_size) {
+  return bytes_sent >= response.size();
+}
