@@ -9,6 +9,8 @@ services:
     # Use host networking for near-native network performance (Linux only)
     network_mode: "host"
     cpuset: "0-3"
+    cpus: "4"
+    mem_limit: 1g
     # run with unconfined seccomp profile for performance testing
     security_opt:
       - seccomp=unconfined
